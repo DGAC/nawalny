@@ -64,8 +64,7 @@ def mygetopt(cmd,largs):
         sys.exit(1)
     if '--fmt' in dopt :
         sfmt = dopt['--fmt']
-    else:
-        if not sfmt not in ('csv','xlsx') : 
+        if sfmt not in ('csv','xlsx') : 
             print("--fmt limited to csv or xlsx")
             usage(sacmd)
             sys.exit(1)
