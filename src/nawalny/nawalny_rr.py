@@ -25,20 +25,43 @@ to Publish / Subscribes feature based on Amqp 1.0 protocol  '''
     USA
     Didier PAVET for this matter can be touched preferably at dpa4aviation@gmail.com '''
 
-import datetime,getopt,logging,os,pprint,re,requests,socket,ssl,sys,time
+import datetime,getopt,logging,os,pprint,re,requests,socket,ssl,sys,threading,time
 from zeep.cache import SqliteCache
 from zeep import Client,Settings
 from zeep.transports import Transport
 # from zeep.utils import get_base_class 
 
 from traceback import print_exc
-nawalnyv = "0.0.3" # version 
+nawalnyv = "0.7" # version 
 ologger = logging.getLogger("nawalny")
+
+# a simple Non Blocking task class mainly to test initial connectioon
+THREAD_TIMEOUT = 5.0 
+
+class NbTask(threading.Thread):
+    ''' thread to overcome blocking mechanism '''
+    def __init__(self, group=None, target=None, name=None, args=(), kwargs=None, *, daemon=None):
+        '''  (self,group=None, target=None, name=None, daemon=None, context=None,*args, **kwargs )
+        group=None, target=None, name=None, args=(), kwargs={}, *, daemon=None, context=None'''
+        # self.bstatus = False        
+        self.oret = None 
+        threading.Thread.__init__(self,group=group,target=target,name=name,args=args, kwargs=kwargs, daemon=daemon)
+
+    def run(self):
+        ''' repris de la meth originale'''
+        try:
+            if self._target is not None:
+                # on conserve valeur de retour ds self.oret 
+                self.oret = self._target(*self._args, **self._kwargs)
+        finally:
+            # Avoid a refcycle if the thread is running a function with
+            # an argument that has a member that points to the thread.
+            del self._target, self._args, self._kwargs        
 
 from requests.adapters import HTTPAdapter
 from requests.packages.urllib3.poolmanager import PoolManager
 
-## facilities functions forging parameters to poll NMB2B poll Soap/Xml api
+## facilities functions forging parameters to poll NMB2B Soap/Xml api
 suseriddefault = "nawalny"
 def dnawalnyparam(suser: str=None) -> dict :
     if suser :
@@ -107,7 +130,11 @@ class SSLAdapter(HTTPAdapter):
         self._certfile = certfile
         self._keyfile = keyfile
         self._password = password
-        self._context = self._create_ssl_context()
+        if True:
+            self._context = ssl.SSLContext(ssl.PROTOCOL_TLSv1_2) ## PROTOCOL_TLS_CLIENT)
+            self._context.load_default_certs()
+        else:
+            self._context = self._create_ssl_context()
         try: 
             self._context.load_cert_chain(certfile=self._certfile, keyfile=self._keyfile,
                                          password=self._password)
@@ -121,15 +148,16 @@ class SSLAdapter(HTTPAdapter):
         # print(self._context.__dir__())
         # kwargs['ssl_context'] = self._context    
         super().__init__( *args, **kwargs)
+        ologger.debug("SSLA %s %s" % (type(self._context), self._context.__dir__() ) )
     def _create_ssl_context(self):
         ctx = ssl.create_default_context()  # ssl.Purpose.CLIENT_AUTH)
         return ctx  
     def init_poolmanager(self, *args, **kwargs):
-        ologger.info('Nawalny SSLAdapter.init_poolmanager')
+        ologger.debug('Nawalny SSLAdapter.init_poolmanager')
         kwargs['ssl_context'] = self._context
         return super(SSLAdapter, self).init_poolmanager(*args, **kwargs)
     def proxy_manager_for(self, *args, **kwargs):
-        ologger.info('Nawalny SSLAdapter.proxy_manager_for')
+        ologger.debug('Nawalny SSLAdapter.proxy_manager_for')
         kwargs['ssl_context'] = self._context
         return super(SSLAdapter, self).proxy_manager_for(*args, **kwargs)
         
@@ -140,7 +168,7 @@ class NawalnyAccess :
     
     def  __init__(self,swsdlpath: str,suserid: str=None, sapiindex: str="27.0.0",snmcontext: str="PREOPS", 
                   brawmode: bool=False ) :
-        ''' construit l'accesseur et un 1er set of service définit par ldefaultwsdl  
+        ''' construit l'accesseur et un 1er set of service défini par ldefaultwsdl  
           definit attribut osession,ocache,otransport,ozsettings ''' 
         self.suserid = suserid
         if os.access(swsdlpath, os.R_OK) : 
@@ -213,6 +241,7 @@ class NawalnyAccess :
         
     def test_std(self) -> tuple :
         ''' interroge nmb2b sur la méthode std = retrieveNMReleaseInformation et retourne un tuple '''
+        dresult = None 
         if self.oadapter : 
             try:
                 oreq = self.odefaultservs.t_get_req(NawalnyAccess.ldefaultwsdl[1],NawalnyAccess.ldefaultwsdl[2],
@@ -222,15 +251,15 @@ class NawalnyAccess :
                 serror = "an error occured polling standard request %s " % NawalnyAccess.sdefaultreq 
                 print_exc()
                 ologger.error(serror)
-                raise Exception(serror)            
-            else :
-                bret = False
-                try :
-                    bret = dresult['status'] == "OK" 
-                except :
-                    print_exc()
-                    bret = False 
-                return bret , dresult 
+                # raise Exception(serror)            
+            #else :
+            bret = False
+            try :
+                bret = dresult['status'] == "OK" 
+            except :
+                # print_exc()
+                bret = False 
+            return bret , dresult 
         else:
             ologger.error("oadapter is not defined. set_credential should be called first")
             return False , None 
