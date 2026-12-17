@@ -14,7 +14,7 @@ lpathitem = sys.argv[0].split('/')
 
 # this version uses logging 
 # CRITICAL,ERROR,WARNING,INFO,DEBUG,
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.WARNING)
 ologger = logging.getLogger("nawalny")
 ologger.setLevel(logging.INFO) ## increase to debug nawalny aspect
 
@@ -122,8 +122,14 @@ if __name__ == '__main__':
     tnow = datetime.datetime.now(datetime.UTC)
     stodaytime = tnow.strftime("%Y-%m-%d %H:%M:%S")
     stoday = tnow.strftime("%Y-%m-%d")
-#    dparam_default = {'endUserId':"Nanwalnytest",'sendTime': snawalnytodaytime()}
-    suserdef = "Nanwalnytest"
+    # name used toward the NM for all the call; we possibly complement identification by
+    # information found in the conf file  
+    # care no -+ sig in the name 
+    suserdef = "nawalny_test"
+    if 'appname' in dmconf :
+        suserdef += '_%s' % dmconf['appname']
+    elif 'nmcertname' in dmconf :
+        suserdef += '_%s' % dmconf['nmcertname']
     # creation d'un accesseur 
     try:
        onmaccess = NawalnyAccess(

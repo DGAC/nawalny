@@ -20,10 +20,10 @@ sur des subscriptions existantes en release "nm26" on ne peut faire que :
 # this version uses logging  # CRITICAL,ERROR,WARNING,INFO,DEBUG,
 # important to set global level before setting ologger object 
 import logging
-logging.basicConfig(level=logging.ERROR)  ## increase to debug other lib 
+logging.basicConfig(level=logging.WARNING)  ## increase to debug other lib 
 # logging.basicConfig(filename="ht40_log.tmp", level=logging.WARNING)  ## increase to debug other lib 
 ologger = logging.getLogger("nawalny")
-ologger.setLevel(logging.DEBUG) ## increase to debug howto40 aspect
+ologger.setLevel(logging.INFO) ## increase to debug howto40 aspect
 
 import datetime,getopt,gzip,os,pprint,ssl,sys,time
 
@@ -39,7 +39,7 @@ lcmd3 =  ["list","check"]
 lcmd4 =  ["listen"]
 # all possible options 
 lcmd  = lcmd1 + lcmd2 + lcmd3 + lcmd4 
-sapp = "Nawalnytestbydpa"
+sapp = "nawalny_test"
 
 def usage(arg0):
     fmt = '''Usage: {:s} [--help] [--debug] --nmconf=<file> --cmd=<cmd> [--subconf=<file> | --uuid=uuid]
@@ -48,7 +48,16 @@ def usage(arg0):
  {:s} require the uuid of the subscription 
  {:s} have no arg 
  {:s} with no arg listen all , with uuid arg listen only this subscription
- cmd=list is the default and list all subscriptions  '''
+ cmd=list is the default and list all subscriptions ;
+ nmconf file defines a dict with this minimum parameter  
+    'swsdlpath': "path_to_wsdl_xsd files",
+    'nmcontext': "PREOPS", 
+    'nmapiindex': "27.0.0",
+    'nmcertname': "c5xx9999", # used as an id 
+    'nmcertpath' : "path_to_crt_file",
+    'nmkeypath'  : "path_to_crt_key" ,
+    'nmpassword' : "possible key passwd or None" 
+  '''
     print( fmt.format(arg0,",".join(lcmd),
                       ",".join(lcmd1) ,
                       ",".join(lcmd2) ,
@@ -180,8 +189,11 @@ an example in nm10.cfg ''')
         print("error in configuration %s " % snmconf)
         print_exc()
         sys.exit(1)
-    ologger.info("dmconf is %s", pprint.pformat(dmconf))
-    
+    ologger.debug("dmconf is %s", pprint.pformat(dmconf))
+    if 'appname' in dmconf :
+        sapp += '_%s' % dmconf['appname']
+    elif 'nmcertname' in dmconf :
+        sapp += '_%s' % dmconf['nmcertname']
     # creation d'un accesseur 
     try:
        onmaccess = NawalnyAccess(
