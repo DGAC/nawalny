@@ -32,6 +32,7 @@ from .nawalny_rr import NawalnyAccess,NawalnyRRService,forgeSubscription,simplif
     forgePort,dnawalnyparam,snawalnytodaytime
 
 # for p/s in amqp mode using qpid-proton 
+# from proton import SASL, SSL  #new2611 
 from proton.reactor import Container
 from proton import Message, SSLDomain, Connection
 from proton.handlers import MessagingHandler
@@ -58,7 +59,7 @@ def is_validsub(srelease):
     return subscribtionrelease_as_num(srelease) >= NMSUBREF 
 
 class NawalnyPSService :
-    ''' DP Facade proposing the set of method steering the lifecycle of an Amqp subscription :
+    ''' Design Pattern Facade proposing the set of method steering the lifecycle of an Amqp subscription :
 create,update,retrieve,resume,pause,delete,pull,list,
 The service relies on a master object NawalnyAccess, delegating to this element the burden 
 to manage R/R Soap/Xml interface . 
@@ -392,6 +393,10 @@ subclassed by the user of Nawalny library;  it defines: a sender , a receiver by
         '''qpid::proton  MessagingHandler n'est pas multi-flux (thread) une approche
 de type TCP/select est probablement a l oeuvre derriere tout cela  '''
         ologger.debug("NawalnyPSService NAHandler  start")
+        ologger.debug("NawalnyPSService NAHandler %s" % type(event.container.ssl.client) )
+        ologger.debug("NawalnyPSService NAHandler %s" % event.container.ssl.client.__dir__() )
+        # ologger.debug("NawalnyPSService NAHandler %s" % event.container.ssl.client.cert_store_stats()) 
+        event.container.ssl.client.set_trusted_ca_db("/etc/ssl/certs/ca-certificates.crt") 
         event.container.ssl.client.set_peer_authentication(SSLDomain.VERIFY_PEER)
         # event.container.ssl.client.set_peer_authentication(SSLDomain.ANONYMOUS_PEER)
         event.container.ssl.client.set_credentials(self.onawalnyaccess.scertpath, 
