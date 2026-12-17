@@ -1,12 +1,14 @@
 #!/usr/bin/env python3 
 # -*-mode: Python; coding: utf-8; -*-
 '''Nawalny nickname for New AWesome Access Library to Nm in pYthon;
-this script aims at testing Request / Reply from basic to more sophisticated aspects  '''
+this script aims at testing the connection and extracting some elements of the API 
+non blocking version '''
 
 import datetime,getopt,logging,os,pprint,re,ssl,sys,time
 from traceback import print_exc
 from termcolor import colored 
 from nawalny import NawalnyAccess,NawalnyRRService,SSLAdapter,snawalnytodaytime,dnawalnyparam
+from nawalny import NbTask,THREAD_TIMEOUT 
 
 lpathitem = sys.argv[0].split('/')
 
@@ -14,28 +16,33 @@ lpathitem = sys.argv[0].split('/')
 # CRITICAL,ERROR,WARNING,INFO,DEBUG,
 logging.basicConfig(level=logging.INFO)
 ologger = logging.getLogger("nawalny")
-ologger.setLevel(logging.DEBUG) ## increase to debug nawalny aspect
-
-lcmd = ['runall']
+ologger.setLevel(logging.INFO) ## increase to debug nawalny aspect
 
 def usage(arg0):
-    fmt = '''Usage: {:s} [--help] [--debug] --conf=<file>] 
-  cmd among {:s} 
-  conf file defines filter parameters and output format see '''
-    print( fmt.format(arg0,",".join(lcmd)))
+    fmt = '''Usage: {:s} [--help] [--debug] --conf=<file> [--long] 
+conf file defines a dict with this minimum parameter  
+    'swsdlpath': "path_to_wsdl_xsd files",
+    'nmcontext': "PREOPS", 
+    'nmapiindex': "27.0.0",
+    'nmcertname': "c5xx9999", # used as an id 
+    'nmcertpath' : "path_to_crt_file",
+    'nmkeypath'  : "path_to_crt_key" ,
+    'nmpassword' : "possible key passwd or None" 
+--long allow to display additional info: the list of all the method'''
+    print(fmt.format(arg0))
 
 def mygetopt(cmd,largs):
     ''' process argument and if success, return	'''
     lpathitem = sys.argv[0].split('/')
     dopt = {}
     sacmd = lpathitem[-1]
-    bdebug = 0 
+    bdebug, blong = 0 , False 
     sconffn = None     
     suuid = None
     stlist, laddfield = "", [] 
     try:
         optlist, lrargs = getopt.getopt(
-            largs,'', ['help','debug','conf=','cmd='])
+            largs,'', ['help','debug','conf=','long'])
     except :
         print("a wrong parameters has been found")
         usage(sacmd)
@@ -53,10 +60,11 @@ def mygetopt(cmd,largs):
         print("--conf option is compulsory ")
         usage(sacmd)
         sys.exit(1)
-   
+    if '--long' in dopt :
+        blong = True 
     if bdebug :
         print( dopt, len(lrargs))
-    return sacmd,bdebug,sconffn
+    return sacmd,bdebug,sconffn,blong 
 
 def neatconflines(ofile): 
     lrealine = [] 
@@ -90,7 +98,9 @@ def failure(stxt):
     return colored(stxt,'red')
 
 if __name__ == '__main__':
-    sacmd,bdebug,sconffilename = mygetopt(sys.argv[0],sys.argv[1:])
+    sacmd,bdebug,sconffilename,blong = mygetopt(sys.argv[0],sys.argv[1:])
+    if bdebug:
+        ologger.setLevel(logging.DEBUG)
     ologger.debug("%s %s %s",sacmd,bdebug,sconffilename )
     
     try:
@@ -107,7 +117,7 @@ if __name__ == '__main__':
         print("error in configuration %s " % sconffilename)
         print_exc()
         sys.exit(1)
-    ologger.info("dmconf is %s", pprint.pformat(dmconf))
+    ologger.debug("dmconf is %s", pprint.pformat(dmconf))
     ## std variables to poll NMB2B 
     tnow = datetime.datetime.now(datetime.UTC)
     stodaytime = tnow.strftime("%Y-%m-%d %H:%M:%S")
@@ -123,7 +133,7 @@ if __name__ == '__main__':
         print_exc()
         sys.exit(1)
         
-    ologger.info("realbackend is %s", onmaccess.get_backend())
+    ologger.debug("realbackend is %s", onmaccess.get_backend())
     # ce test ne doit pas marcher 
     # lret = onmaccess.test_std()   
     # print(lret)
@@ -138,60 +148,78 @@ if __name__ == '__main__':
     except:
         print_exc()
         sys.exit(1)
-        
 
-    lret = onmaccess.test_std()        
-    print(lret[1])
-    if lret[0] : 
+    ot_tstd = NbTask(name="tstd",target=onmaccess.test_std,daemon=True)
+    ot_tstd.oret  =  ot_tstd.start()  
+    ot_tstd.join(THREAD_TIMEOUT)
+    if ot_tstd.oret :  
+        lret = ot_tstd.oret
+#        print(lret)
+        if lret[0] : 
+            otst = "OK"
+        else:
+            otst = "ERROR"
+    else:
+        otst = "TIMEOUT"
+
+    if otst == "OK" :
         print(success("Soap Acces to nmb2b is valid"))
     else:
-        print(failure("Soap Acces to nmb2b is INVALID"))
-        ## new : we run tech test only if standard test is invalid 
+        print(failure("Soap Acces to nmb2b is NOT VALID [%s] " % otst ))
+        ## new : we run tech test only if standard test is not OK 
         ## cause test_tech is considered as an error from NM point of view 
-        lret = onmaccess.test_tech()
         # eg. call with "https://www.b2b.nm.eurocontrol.int/B2B_PREOPS/gateway/spec/27.0.0 "  
         # with a preops cert to raise wrong cred 
-        print(lret)
-        if lret[0] : 
+        ot_ttec = NbTask(name="ttec",target=onmaccess.test_tech,daemon=True)
+        ot_ttec.oret  =  ot_ttec.start()  
+        ot_ttec.join(THREAD_TIMEOUT)
+        if ot_ttec.oret :
+            lret =  ot_ttec.oret
+#            print(lret)
+            if lret[0] : 
+                ott = "OK"
+            else:
+                ott = "ERROR"
+        else:
+            ott = "TIMEOUT"
+        if ott == "OK":
             print(success("Technical Acces to nmb2b is valid"))
         else:
-            print(failure("Technical Acces to nmb2b is INVALID.stop."))
-        
-        sys.exit(1)       
-    try:
-        print(onmaccess.odefaultservs)
-    except:
-        print_exc()
+            print(failure("Technical Acces to nmb2b is INVALID [%s]" % ott ))
+        print("we stop here.")
         sys.exit(1)
-    print("first")
-    linforeq = ["retrieveNMReleaseInformation", "retrieveUserInformation"]  
-    ogeninfoservs =  onmaccess.get_asetofservice("GeneralinformationServices")  ## or odefaultservs
-    
-    # new pythonic form
-    for sareq in linforeq :
-        try:
-            dresult = ogeninfoservs('NMB2BInfoService',sareq,**dnawalnyparam(suserdef))
-            print(pprint.pformat(dresult))
-        except:
-            print_exc()
-            sys.exit(1)            
-    # print("The end for selftest00.")
-    # sys.exit(0)        
-    lavailablewsdl = ["GeneralinformationServices", "CommonServices", "AirspaceServices",  
-                       "FlightServices", "FlowServices", "FficeServices"]  
-    # "FficeServices" pose un problème lié à zeep (déjà vu) zeep/xsd/types/collection.py 
-    # un patch doit être fait sur collection.py done 
-    ntotalreq = 0 
-    for sawsdl in lavailablewsdl:
-        try:
-            omainserv = onmaccess.get_asetofservice(sawsdl)
-        except:
-            print(failure( "cannot access %s main service " % sawsdl ) )
-        else:
-            print(success("---- %s ----" % sawsdl)) 
-            ntotalreq += omainserv.doc()  
-        # ogeninfoservs.doc() 
-    print( "-" * 10 )
-    print("A total of {:d} Soap Request documented. ".format(ntotalreq))
+    if blong: 
+        linforeq = ["retrieveNMReleaseInformation", "retrieveUserInformation"]  
+        ogeninfoservs =  onmaccess.get_asetofservice("GeneralinformationServices")  ## or odefaultservs
+        
+        # new pythonic form
+        for sareq in linforeq :
+            try:
+                dresult = ogeninfoservs('NMB2BInfoService',sareq,**dnawalnyparam(suserdef))
+                print(pprint.pformat(dresult))
+            except:
+                print_exc()
+                sys.exit(1)            
+    #     print("The end for selftest00.")
+    #     sys.exit(0)        
+        lavailablewsdl = ["GeneralinformationServices", "CommonServices", "AirspaceServices",  
+                        "FlightServices", "FlowServices", "FficeServices"]  
+        # "FficeServices" pose un problème lié à zeep (déjà vu) zeep/xsd/types/collection.py 
+        # un patch doit être fait sur collection.py done 
+        ntotalreq = 0 
+        for sawsdl in lavailablewsdl:
+            try:
+                omainserv = onmaccess.get_asetofservice(sawsdl)
+            except:
+                print(failure( "cannot access %s main service " % sawsdl ) )
+            else:
+                print(success("---- %s ----" % sawsdl)) 
+                ntotalreq += omainserv.doc()  
+            # ogeninfoservs.doc() 
+        print( "-" * 10 )
+        print("A total of {:d} Soap Request documented. ".format(ntotalreq))
+        print("the end - long version .")
+    else:
+        print("the end .")
 
 sys.exit(0)
