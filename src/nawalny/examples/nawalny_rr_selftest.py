@@ -170,6 +170,7 @@ if __name__ == '__main__':
 
     if otst == "OK" :
         print(success("Soap Acces to nmb2b is valid"))
+        ologger.debug("nm releaseinfo %s" % lret[1])
     else:
         print(failure("Soap Acces to nmb2b is NOT VALID [%s] " % otst ))
         ## new : we run tech test only if standard test is not OK 
